@@ -130,6 +130,15 @@ td{border-bottom:1px solid var(--rule);padding:12px 14px;vertical-align:middle}t
 .bar i{display:block;height:10px;border-radius:999px;background:linear-gradient(90deg,var(--coral),#ffb39e)}
 .bar .v{white-space:nowrap;color:var(--mut);font-size:14px}.bar .v b{color:var(--ink)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.net{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start}
+.net .big{font:italic 400 clamp(44px,6vw,64px)/1 "Instrument Serif",serif;color:var(--coral);white-space:nowrap}
+.net .lbl{color:var(--mut);font-size:14px;margin-bottom:6px}
+.stackbar{display:flex;height:14px;border-radius:999px;overflow:hidden;margin:18px 0 10px;background:var(--sheet2)}
+.stackbar i{display:block;height:100%}
+.nrow{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--rule);font-size:15px}
+.nrow:first-child{border-top:0}.nrow span{flex:1;min-width:0}.nrow b{white-space:nowrap;flex:none;text-align:right}.nrow .sw{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:9px}
+.nin{display:flex;gap:8px;align-items:center;margin-top:16px}.nin input{max-width:180px}
+@media(max-width:700px){.net{grid-template-columns:1fr;gap:10px}}
 .hint{color:var(--mut);font-size:14px}
 #inv,#vyk{border-radius:2px;padding:clamp(18px,4vw,48px);margin:14px 0;background:#fff;color:#111;max-width:800px;font:14px/1.45 Arial,Helvetica,sans-serif;box-shadow:0 30px 60px -30px rgba(0,0,0,.8)}
 #inv .top,#vyk .top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:16px}
@@ -246,6 +255,7 @@ nav.tabs{display:none}
     <div class="box"><h4>Platby záloh</h4><p class="hint" style="margin-top:-4px">Odškrtni, až zaplatíš. Částky změníš v Nastavení.</p><div id="paylist"></div></div>
     <div class="box"><h4>Projekty v měsíci</h4><div id="projlist"></div></div>
   </div>
+  <div class="box" id="netbox"></div>
 </section>
 
 <section id="v-faktury" class="hide">
@@ -408,7 +418,7 @@ function render(){
   const es=monthEntries(),h=es.reduce((s,e)=>s+e.hours,0),k=es.reduce((s,e)=>s+e.hours*(client(e.client)?.rate||0),0),days=new Set(es.map(e=>e.date)).size;
   $('#sum').innerHTML=`<span><b>${hh(h)}</b>odpracováno</span><span><b>${kc(k)}</b>k fakturaci</span><span><b>${days}</b>${days===1?'den':days>1&&days<5?'dny':'dní'}</span>`;
   $('#projs').innerHTML=projects().map(p=>`<option value="${esc(p)}">`).join('');
-  renderCal(es);renderDay();renderTimer();renderPay();renderProj(es);renderInvoices();renderSettings();
+  renderCal(es);renderDay();renderTimer();renderPay();renderProj(es);renderNet(es);renderInvoices();renderSettings();
 }
 
 function renderCal(es){
@@ -478,6 +488,30 @@ function renderPay(){
   $('#spay').innerHTML=(cur.length?cur:it.slice(-2)).map(i=>payRow(i,false)).join('')||'<p class="hint" style="margin:0">Žádné platby.</p>';
   const groups={};it.forEach(i=>(groups[i.k]=groups[i.k]||[]).push(i));
   $('#paylist').innerHTML=Object.keys(groups).reverse().map(k=>`<div style="margin-bottom:10px"><div class="hint" style="margin:6px 0 2px">${cap(MON[+k.split('-')[1]-1])} ${k.split('-')[0]}</div>${groups[k].map(i=>payRow(i,true)).join('')}</div>`).join('');
+}
+let netOverride=null;
+function netCalc(I){
+  const Y12=I*12,zisk=Y12*0.4;
+  const soc=Math.max(zisk*0.55*0.292,S.pay.soc*12),zdr=Math.max(zisk*0.5*0.135,S.pay.zdr*12),tax=Math.max(0,zisk*0.15-30840);
+  const tot=(soc+zdr+tax)/12,zal=S.pay.soc+S.pay.zdr,res=Math.max(0,tot-zal);
+  return {I,zal,res,tax:tax/12,net:I-zal-res,pct:I?res/I*100:0};
+}
+function renderNet(es){
+  const fromMonth=es.reduce((s,e)=>s+e.hours*(client(e.client)?.rate||0),0);
+  const I=netOverride!=null?netOverride:fromMonth,c=netCalc(I),w=v=>I>0?Math.max(0,v/I*100):0;
+  $('#netbox').innerHTML=`<h4>Kolik ti zbyde</h4><div class="net"><div>
+    <div class="lbl">Čistého ${netOverride!=null?'při zadaném příjmu':'za '+MON[M]+' '+Y}</div>
+    <div class="big">${kc(Math.round(c.net))}</div>
+    <div class="stackbar" aria-hidden="true"><i style="width:${w(c.net)}%;background:var(--coral)"></i><i style="width:${w(c.zal)}%;background:var(--blue)"></i><i style="width:${w(c.res)}%;background:#7fd1c7"></i></div>
+    <div class="nin"><label for="netin" style="margin:0;white-space:nowrap">Měsíční příjem</label><input id="netin" type="number" min="0" step="1000" inputmode="numeric" value="${Math.round(I)}">${netOverride!=null?'<button class="link" id="netreset">Podle hodin</button>':''}</div>
+  </div><div>
+    <div class="nrow"><span>Hrubý příjem (vyfakturuješ)</span><b>${kc(Math.round(I))}</b></div>
+    <div class="nrow"><span><i class="sw" style="background:var(--blue)"></i>Zálohy na pojištění (platíš každý měsíc)</span><b>− ${kc(c.zal)}</b></div>
+    <div class="nrow"><span><i class="sw" style="background:#7fd1c7"></i>Odložit si na doplatek daně a pojištění</span><b>− ${kc(Math.round(c.res))}</b></div>
+    <div class="nrow"><span><i class="sw" style="background:var(--coral)"></i>Zůstane ti</span><b style="color:var(--coral)">${kc(Math.round(c.net))}</b></div>
+    <p class="hint" style="margin:12px 0 0">${c.res>0?`Z každé faktury si dej stranou asi <b style="color:var(--ink)">${Math.ceil(c.pct)} %</b> – doplatíš je na jaře po přiznání.`:'Při tomhle příjmu stačí platit zálohy, na jaře by nic doplácet neměla.'}</p>
+  </div></div>
+  <p class="hint" style="margin:16px 0 0;font-size:13px">Odhad: počítá s tím, že takhle vyděláš každý měsíc v roce, s výdajovým paušálem 60 %, slevou na poplatníka 30 840 Kč a zálohami z Nastavení. Není to daňové poradenství – přesně to spočítá až přiznání.</p>`;
 }
 function renderProj(es){
   const g={};es.forEach(e=>{const k=e.project||'Bez projektu';g[k]=g[k]||{h:0,k:0};g[k].h+=e.hours;g[k].k+=e.hours*(client(e.client)?.rate||0)});
@@ -598,6 +632,7 @@ document.addEventListener('click',e=>{
   else if(t.id==='addc'){S.clients.push({id:uid(),name:'Nový klient',street:'',city:'',ico:'',dic:'',rate:350,due:14,desc:'Grafické služby'});save();renderSettings()}
   else if(t.id==='bclose'){openInv=null;$('#invwrap').classList.add('hide')}
   else if(t.id==='bpdf'){const i=S.invoices.find(x=>x.id===t.dataset.id);if(i)pdf(i)}
+  else if(t.id==='netreset'){netOverride=null;render()}
   else if(t.id==='bjson')backup();
   else if(t.id==='bcopy'){navigator.clipboard.writeText(JSON.stringify(S)).then(()=>toast('Záloha zkopírována.'),()=>toast('Kopírování se nepovedlo.'))}
   else if(t.id==='bimp'){try{const d=JSON.parse($('#imp').value);if(!d||!Array.isArray(d.entries))throw 0;S=norm(d);$('#imp').value='';save();render();toast('Data obnovena.')}catch(err){toast('Tohle nevypadá jako záloha z této aplikace.')}}
@@ -607,6 +642,7 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id==='fh'){qh=null;document.querySelectorAll('[data-q]').forEach(b=>b.classList.remove('on'))}
   else if(t.dataset.me){S.me[t.dataset.me]=t.value.trim();save()}
+  else if(t.id==='netin'){netOverride=t.value===''?null:Math.max(0,+t.value||0);const v=t.value;renderNet(monthEntries());const n=$('#netin');n.value=v;n.focus()}
   else if(t.dataset.ps){S.pay[t.dataset.ps]=t.dataset.ps==='start'?(t.value||S.pay.start):(+t.value||0);save()}
   else if(t.dataset.c){const c=client(t.dataset.c);if(!c)return;c[t.dataset.k]=(t.dataset.k==='rate'||t.dataset.k==='due')?(+t.value||0):t.value;save()}
 });
