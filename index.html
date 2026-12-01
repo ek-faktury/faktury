@@ -593,7 +593,7 @@ document.addEventListener('click',e=>{
   else if(t.dataset.issue)issue(t.dataset.issue);
   else if(t.dataset.show){openInv=t.dataset.show;view='faktury';render();$('#invwrap').scrollIntoView({behavior:'smooth'})}
   else if(t.dataset.paid){const i=S.invoices.find(x=>x.id===t.dataset.paid);i.paid=i.paid?null:iso(new Date());save();render()}
-  else if(t.dataset.dinv){if(t.dataset.sure){S.invoices=S.invoices.filter(x=>x.id!==t.dataset.dinv);if(openInv===t.dataset.dinv)openInv=null;save();render();toast('Faktura smazána.')}else{t.dataset.sure=1;t.textContent='Smazat?';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='✕'}},3000)}}
+  else if(t.dataset.dinv){if(t.dataset.sure){const di=S.invoices.find(x=>x.id===t.dataset.dinv);if(di){const yr=di.no.slice(0,4),n=+di.no.slice(4);if(S.seq[yr]===n)S.seq[yr]=n-1}S.invoices=S.invoices.filter(x=>x.id!==t.dataset.dinv);if(openInv===t.dataset.dinv)openInv=null;save();render();toast('Faktura smazána.')}else{t.dataset.sure=1;t.textContent='Smazat?';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='✕'}},3000)}}
   else if(t.dataset.dc){if(S.entries.some(x=>x.client===t.dataset.dc)){toast('Klient má zapsané hodiny, nejdřív je smaž.');return}S.clients=S.clients.filter(c=>c.id!==t.dataset.dc);save();render()}
   else if(t.id==='addc'){S.clients.push({id:uid(),name:'Nový klient',street:'',city:'',ico:'',dic:'',rate:350,due:14,desc:'Grafické služby'});save();renderSettings()}
   else if(t.id==='bclose'){openInv=null;$('#invwrap').classList.add('hide')}
