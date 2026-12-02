@@ -58,7 +58,8 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 body.closed #side{transform:translateX(-100%)}
 body.closed .wrap{margin-left:0}
 .topbar{display:flex;align-items:center;gap:12px;min-height:44px}
-@media(min-width:921px){body:not(.closed) .topbar{min-height:0}}
+.sync{margin-left:auto;display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}.sync i{width:8px;height:8px;border-radius:50%}.sync.warn{color:var(--coral);background:var(--coral2);border-radius:999px;padding:4px 12px}
+
 #bmenu{display:none}
 body.closed #bmenu{display:inline-flex}
 body.closed .tchip.run{display:inline-flex}
@@ -105,7 +106,7 @@ button:disabled{opacity:.4;cursor:default}
 .grid .dots{display:flex;gap:4px;position:absolute;top:12px;right:10px}.grid .dots i{width:7px;height:7px;border-radius:50%}
 .day{background:var(--sheet);border:1px solid var(--rule);border-radius:20px;padding:22px;position:sticky;top:16px}
 .day h2{margin:0;font:italic 400 38px/1 "Instrument Serif",serif}.day .sub{color:var(--mut);font-size:14px;margin:6px 0 14px}
-.ent{display:flex;gap:12px;align-items:center;border-top:1px solid var(--rule);padding:10px 0}
+.ent{display:flex;gap:12px;align-items:center;border-top:1px solid var(--rule);padding:10px 0}.ent.editing{background:rgba(255,255,255,.04);margin:0 -10px;padding:10px;border-radius:10px}.ent .acts{display:flex;flex:none}button.edt{border:0;background:none;color:var(--mut);min-width:40px;padding:0;font-size:16px}button.edt:hover{color:var(--coral)}.add .row2{display:flex;gap:8px}.add .row2>*{flex:1}.add .ghost{background:none;border:1px solid var(--rule);color:var(--mut)}
 .ent .hh{font:italic 400 24px/1 "Instrument Serif",serif;color:var(--coral);min-width:2.6em;white-space:nowrap}.ent .tx{flex:1;font-size:15px}.ent .tx small{display:block;color:var(--mut);font-size:13px}
 .ptag{display:inline-block;font-size:12px;font-weight:600;color:var(--blue);background:var(--hi2);border-radius:999px;padding:1px 9px;margin-left:6px;vertical-align:1px}
 form.add{border-top:1px solid var(--rule);margin-top:12px;padding-top:16px;display:grid;gap:12px}
@@ -227,6 +228,7 @@ nav.tabs{display:none}
 <div class="wrap"><div class="inner">
 <div class="topbar">
   <button class="ghost" id="bmenu" aria-label="Otevřít panel"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+  <span class="sync hide" id="sync" role="status"></span>
   <span class="tchip" id="tchip"><span class="pulse"></span><span id="tchipt">0:00</span></span>
 </div>
 
@@ -322,7 +324,7 @@ const blank=()=>({v:2,me:{name:'',street:'',city:'',ico:'',acc:'',bank:'',email:
 const norm=d=>{const b=blank(),s=Object.assign(b,d);s.pay=Object.assign(blank().pay,d&&d.pay||{});s.paid=s.paid||{};return s};
 let S=blank();
 try{const l=localStorage.getItem('hf-state');if(l)S=norm(JSON.parse(l))}catch(e){}
-const now=new Date();let Y=now.getFullYear(),M=now.getMonth(),sel=iso(now),qh=null;
+const now=new Date();let Y=now.getFullYear(),M=now.getMonth(),sel=iso(now),qh=null,editId=null;
 let view='kalendar',openInv=null,anim=null;
 const dayTotal=s=>S.entries.filter(e=>e.date===s).reduce((a,e)=>a+e.hours,0);
 const ratio=t=>Math.min(t/9,1);
@@ -335,29 +337,43 @@ const cloudOn=!SUPABASE_URL.startsWith('VLOZ')&&window.supabase;
 const sb=cloudOn?supabase.createClient(SUPABASE_URL,SUPABASE_KEY):null;
 let user=null,syncTmr=null,saving=Promise.resolve(),dirty=false,lastSync=null;
 
+let syncState='ok',retry=0;
+function setSync(s){syncState=s;const el=$('#sync');if(!el)return;
+  const map={ok:['Uloženo','var(--ok)'],saving:['Ukládám…','var(--blue)'],offline:['Offline – uloží se, až bude internet','var(--coral)'],error:['Nepovedlo se uložit, zkouším znovu…','var(--red)']};
+  const [t,c]=map[s];el.innerHTML=`<i style="background:${c}"></i>${t}`;el.classList.toggle('hide',!(sb&&user));el.classList.toggle('warn',s==='offline'||s==='error')}
 function save(){
   try{localStorage.setItem('hf-state',JSON.stringify(S))}catch(e){}
   showMode();
   if(!sb||!user)return;
-  dirty=true;clearTimeout(syncTmr);
-  syncTmr=setTimeout(()=>{const body=JSON.parse(JSON.stringify(S));saving=saving.then(async()=>{
-    const {error}=await sb.from('app_state').upsert({user_id:user.id,data:body,updated_at:new Date().toISOString()});
-    if(error){toast('Uložení online selhalo, zkusím to znovu.');setTimeout(save,5000)}else{dirty=false;lastSync=new Date();showMode()}
-  })},700);
+  dirty=true;clearTimeout(syncTmr);setSync(navigator.onLine?'saving':'offline');
+  syncTmr=setTimeout(flush,800);
 }
+function flush(){
+  if(!sb||!user||!dirty)return;
+  if(!navigator.onLine){setSync('offline');return}
+  const body=JSON.parse(JSON.stringify(S));dirty=false;setSync('saving');
+  saving=saving.then(async()=>{
+    let err=null;try{const r=await sb.from('app_state').upsert({user_id:user.id,data:body,updated_at:new Date().toISOString()});err=r.error}catch(e){err=e}
+    if(err){dirty=true;retry++;setSync(navigator.onLine?'error':'offline');clearTimeout(syncTmr);syncTmr=setTimeout(flush,Math.min(30000,3000*retry))}
+    else if(!dirty){retry=0;lastSync=new Date();setSync('ok');showMode()}
+  });
+}
+window.addEventListener('online',()=>{if(dirty)flush();else pull()});
+window.addEventListener('offline',()=>{if(sb&&user)setSync('offline')});
+window.addEventListener('beforeunload',e=>{if(dirty&&sb&&user){flush();e.preventDefault();e.returnValue=''}});
 async function pull(){
-  if(!sb||!user||dirty)return;
+  if(!sb||!user||dirty||syncState==='saving'||!navigator.onLine)return;
   const {data,error}=await sb.from('app_state').select('data').eq('user_id',user.id).maybeSingle();
   if(error){toast('Data se nepodařilo načíst.');return}
   if(data&&data.data){S=norm(data.data);try{localStorage.setItem('hf-state',JSON.stringify(S))}catch(e){}}
   else if(S.entries.length||S.invoices.length||S.me.name)save();
-  lastSync=new Date();render();
+  lastSync=new Date();setSync('ok');showMode();render();
 }
 function saveFile(name,data,type){const b=data instanceof Blob?data:new Blob([data],{type});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
 function backup(){saveFile('hodiny-zaloha-'+iso(new Date())+'.json',JSON.stringify(S,null,1),'application/json');S.lastBackup=iso(new Date());save();render()}
 function showMode(){
   const s=$('#status'),lb=S.lastBackup,days=lb?Math.floor((Date.now()-new Date(lb+'T12:00'))/864e5):null,has=S.entries.length||S.invoices.length;
-  if(sb&&user){$('#mode').textContent='Data se ukládají online k tvému účtu a uvidíš je na mobilu i počítači.'+(lastSync?' Naposledy uloženo '+lastSync.toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'})+'.':'')+' Záloha do souboru je jen pojistka navíc.';$('#acct').textContent='Přihlášená jako '+(user.email||'');s.className='status hide';return}
+  if(sb){s.className='status hide';if(!user){$('#mode').textContent='Data se ukládají online k tvému účtu.';return}$('#mode').textContent='Data se ukládají online k tvému účtu a uvidíš je na mobilu i počítači.'+(lastSync?' Naposledy uloženo '+lastSync.toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'})+'.':'')+' Záloha do souboru je jen pojistka navíc.';$('#acct').textContent='Přihlášená jako '+(user.email||'');s.className='status hide';return}
   $('#mode').textContent='Data jsou zatím uložená jen v tomhle prohlížeči. '+(lb?'Naposledy zálohováno '+cz(lb)+'.':'Zatím bez zálohy.');
   const snz=S.snooze&&Date.now()<new Date(S.snooze+'T12:00').getTime();
   if(has&&!snz&&(days===null||days>14)){s.className='status';s.innerHTML='';s.append(lb?'Poslední záloha je z '+cz(lb)+'.':'Data ještě nemáš zálohovaná.');const b=document.createElement('button');b.className='link';b.textContent='Zálohovat teď';b.onclick=backup;const x=document.createElement('button');x.className='link';x.style.color='var(--mut)';x.textContent='Teď ne';x.onclick=()=>{S.snooze=addDays(iso(new Date()),14);save()};s.append(b,x)}
@@ -444,14 +460,16 @@ function renderDay(){
   if(document.activeElement&&document.activeElement.closest('#fadd'))return;
   const d=new Date(sel+'T12:00'),list=S.entries.filter(e=>e.date===sel),t=list.reduce((a,e)=>a+e.hours,0);
   const last=S.entries.length?S.entries[S.entries.length-1]:null;
+  let ed=editId?S.entries.find(x=>x.id===editId):null;if(ed&&ed.date!==sel){ed=null;editId=null}
+  const isQ=ed&&[2,4,6,8].includes(ed.hours);if(ed)qh=isQ?ed.hours:null;
   $('#day').innerHTML=`<h2>${d.getDate()}. ${MON2[d.getMonth()]}</h2><div class="sub">${cap(DAYS[d.getDay()])}${t?' · celkem '+hh(t):''}</div>
-  ${list.map(e=>`<div class="ent"><span class="hh">${hh(e.hours)}</span><span class="tx">${esc(e.note||'Bez popisu')}${e.project?`<span class="ptag">${esc(e.project)}</span>`:''}<small>${esc(client(e.client)?.name||'')}</small></span><button class="del" data-del="${esc(e.id)}" aria-label="Smazat záznam">✕</button></div>`).join('')||'<p class="hint" style="margin:0">Tento den nic zapsáno.</p>'}
+  ${list.map(e=>`<div class="ent${e.id===editId?' editing':''}"><span class="hh">${hh(e.hours)}</span><span class="tx">${esc(e.note||'Bez popisu')}${e.project?`<span class="ptag">${esc(e.project)}</span>`:''}<small>${esc(client(e.client)?.name||'')}</small></span><span class="acts"><button class="edt" data-edit="${esc(e.id)}" aria-label="Upravit záznam" title="Upravit">✎</button><button class="del" data-del="${esc(e.id)}" aria-label="Smazat záznam" title="Smazat">✕</button></span></div>`).join('')||'<p class="hint" style="margin:0">Tento den nic zapsáno.</p>'}
   <form class="add" id="fadd">
-    <div><label for="fh">Kolik hodin</label><div class="quick">${[2,4,6,8].map(n=>`<button type="button" data-q="${n}" class="${qh===n?'on':''}">${n} h</button>`).join('')}<input id="fh" type="number" step="0.25" min="0.25" max="24" inputmode="decimal" placeholder="jiné" style="width:90px;flex:1"></div></div>
-    ${clientSelect('fc',last?.client||S.clients[0]?.id)}
-    <div><label for="fp">Projekt <span style="opacity:.7">(nepovinné)</span></label><input id="fp" list="projs" placeholder="např. Katalog DTH" value="${esc(last?.project||'')}"></div>
-    <div><label for="fn">Co jsem dělala</label><input id="fn" placeholder="třeba vizuály na leták"></div>
-    <button class="pri" type="submit">Zapsat</button>
+    <div>${ed?'<div class="sub" style="margin:0 0 6px;color:var(--coral)">Upravuješ záznam</div>':''}<label for="fh">Kolik hodin</label><div class="quick">${[2,4,6,8].map(n=>`<button type="button" data-q="${n}" class="${qh===n?'on':''}">${n} h</button>`).join('')}<input id="fh" type="number" step="0.25" min="0.25" max="24" inputmode="decimal" placeholder="jiné" style="width:90px;flex:1" value="${ed&&!isQ?ed.hours:''}"></div></div>
+    ${clientSelect('fc',ed?ed.client:(last?.client||S.clients[0]?.id))}
+    <div><label for="fp">Projekt <span style="opacity:.7">(nepovinné)</span></label><input id="fp" list="projs" placeholder="např. Katalog DTH" value="${esc(ed?ed.project:(last?.project||''))}"></div>
+    <div><label for="fn">Co jsem dělala</label><input id="fn" placeholder="třeba vizuály na leták" value="${esc(ed?ed.note:'')}"></div>
+    ${ed?`<div><label for="fdt">Den</label><input id="fdt" type="date" value="${esc(ed.date)}"></div><div class="row2"><button class="ghost" type="button" data-cancel="1">Zrušit</button><button class="pri" type="submit">Uložit změny</button></div>`:'<button class="pri" type="submit">Zapsat</button>'}
   </form>`;
 }
 
@@ -619,7 +637,9 @@ document.addEventListener('click',e=>{
   else if(t.id==='prev'||t.id==='next'){M+=t.id==='prev'?-1:1;if(M<0){M=11;Y--}if(M>11){M=0;Y++}render()}
   else if(t.id==='tod'){const d=new Date();Y=d.getFullYear();M=d.getMonth();sel=iso(d);render()}
   else if(t.dataset.q){qh=+t.dataset.q;document.querySelectorAll('[data-q]').forEach(b=>b.classList.toggle('on',b===t));$('#fh').value=''}
-  else if(t.dataset.del){const e0=S.entries.find(x=>x.id===t.dataset.del);if(e0)anim={day:e0.date,from:ratio(dayTotal(e0.date)),up:false};S.entries=S.entries.filter(x=>x.id!==t.dataset.del);save();render()}
+  else if(t.dataset.edit){document.activeElement?.blur();editId=t.dataset.edit;renderDay();const f=$('#fh');if(f&&f.value)f.focus();$('#fadd')?.scrollIntoView({block:'nearest',behavior:'smooth'})}
+  else if(t.dataset.cancel){document.activeElement?.blur();editId=null;qh=null;renderDay()}
+  else if(t.dataset.del){if(t.dataset.del===editId)editId=null;const e0=S.entries.find(x=>x.id===t.dataset.del);if(e0)anim={day:e0.date,from:ratio(dayTotal(e0.date)),up:false};S.entries=S.entries.filter(x=>x.id!==t.dataset.del);save();render()}
   else if(t.dataset.pay){const [k,ty]=t.dataset.pay.split('|');S.paid[k]=S.paid[k]||{};S.paid[k][ty]=S.paid[k][ty]?null:iso(new Date());save();render();if(S.paid[k][ty])toast('Platba označena jako zaplacená')}
   else if(t.id==='tstart'){const c=$('#tc').value;if(!c){toast('Nejdřív přidej klienta v Nastavení.');return}S.timer={start:Date.now(),client:c,project:$('#tp').value.trim(),note:$('#tn').value.trim()};$('#timer').innerHTML='';save();render();toast('Stopky běží')}
   else if(t.id==='tstop')stopTimer();
@@ -652,6 +672,11 @@ document.addEventListener('submit',e=>{
   const h=qh||parseFloat(String($('#fh').value).replace(',','.'));
   if(!(h>0)){toast('Vyber nebo napiš počet hodin.');return}
   if(!$('#fc').value){toast('Nejdřív přidej klienta v Nastavení.');return}
+  if(editId){const e0=S.entries.find(x=>x.id===editId);if(e0){const nd=$('#fdt')?.value||e0.date,old=e0.hours;
+    anim={day:nd,from:ratio(dayTotal(nd)),up:nd!==e0.date||h>=old};
+    Object.assign(e0,{date:nd,client:$('#fc').value,project:$('#fp').value.trim(),hours:h,note:$('#fn').value.trim()});
+    if(nd!==sel){sel=nd;const d=new Date(nd+'T12:00');Y=d.getFullYear();M=d.getMonth()}}
+    editId=null;qh=null;document.activeElement.blur();save();render();toast('Záznam upraven');return}
   anim={day:sel,from:ratio(dayTotal(sel)),up:true};
   S.entries.push({id:uid(),date:sel,client:$('#fc').value,project:$('#fp').value.trim(),hours:h,note:$('#fn').value.trim()});
   qh=null;document.activeElement.blur();save();render();toast(hh(h)+' zapsáno');
@@ -661,13 +686,13 @@ $('#flogin').addEventListener('submit',async e=>{
   e.preventDefault();$('#lerr').textContent='';
   const {data,error}=await sb.auth.signInWithPassword({email:$('#le').value.trim(),password:$('#lp').value});
   if(error){$('#lerr').textContent='Špatný e-mail nebo heslo.';return}
-  user=data.user;$('#login').classList.add('hide');await pull();
+  user=data.user;$('#login').classList.add('hide');setSync('ok');await pull();
 });
 $('#blogout').addEventListener('click',async()=>{if(!sb)return;await sb.auth.signOut();user=null;try{localStorage.removeItem('hf-state')}catch(e){}S=blank();render();$('#login').classList.remove('hide')});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
 
 showMode();render();
-if(sb){sb.auth.getSession().then(({data})=>{user=data.session?.user||null;if(user)pull();else $('#login').classList.remove('hide')})}
+if(sb){sb.auth.getSession().then(({data})=>{user=data.session?.user||null;if(user){setSync('ok');pull()}else $('#login').classList.remove('hide')})}
 else{$('#acct').textContent='Online účet zatím není nastavený (aplikace běží jen v tomto prohlížeči).';$('#blogout').classList.add('hide')}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 }
