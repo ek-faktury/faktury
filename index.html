@@ -39,7 +39,7 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .panel{background:var(--sheet);border:1px solid var(--rule);border-radius:16px;padding:14px}
 .panel h5{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--mut);text-transform:lowercase;letter-spacing:.05em;display:flex;align-items:center;gap:8px}
 .clock{font:italic 400 40px/1 "Instrument Serif",serif;letter-spacing:.01em;margin:2px 0 4px;font-variant-numeric:tabular-nums}
-.clock.run{color:var(--coral)}
+.clock.run{color:var(--coral)}.clock.run.paused{color:var(--mut)}.tchip.paused .pulse{animation:none;background:var(--mut)}.tchip.paused{color:var(--mut);border-color:var(--rule);background:rgba(255,255,255,.05)}#tpause{border:1px solid var(--rule);color:var(--ink)}#tpause:hover{border-color:var(--mut)}
 .pulse{width:8px;height:8px;border-radius:50%;background:var(--coral);animation:pl 1.4s infinite}
 @keyframes pl{0%{box-shadow:0 0 0 0 rgba(255,138,107,.6)}100%{box-shadow:0 0 0 10px rgba(255,138,107,0)}}
 .panel .stack{display:grid;gap:8px}
@@ -475,25 +475,28 @@ function renderDay(){
 
 // ---- stopky
 let tick=null;
+const tEl=T=>Math.max(0,(T.pausedAt||Date.now())-T.start-(T.paused||0));
 const fmtT=ms=>{const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 function renderTimer(){
   const T=S.timer,box=$('#timer');
   if(T){
-    if(!box.querySelector('#tclock')){
-      box.innerHTML=`<div class="clock run" id="tclock">${fmtT(Date.now()-T.start)}</div><div class="hint" style="margin-bottom:10px">${esc(client(T.client)?.name||'')}${T.project?' · '+esc(T.project):''}${T.note?'<br>'+esc(T.note):''}</div><div class="stack"><button class="pri" id="tstop">Zastavit a zapsat</button><button class="ghost" id="tcancel">Zrušit měření</button></div>`;
+    const st=T.start+'|'+(T.pausedAt?'p':'r');
+    if(!box.querySelector('#tclock')||box.dataset.st!==st){
+      box.dataset.st=st;
+      box.innerHTML=`<div class="clock run${T.pausedAt?' paused':''}" id="tclock">${fmtT(tEl(T))}</div><div class="hint" style="margin-bottom:10px">${T.pausedAt?'<b style="color:var(--ink)">Pauza</b> · ':''}${esc(client(T.client)?.name||'')}${T.project?' · '+esc(T.project):''}${T.note?'<br>'+esc(T.note):''}</div><div class="stack">${T.pausedAt?'<button class="pri" id="tresume">▶ Pokračovat</button>':'<button class="ghost" id="tpause">❚❚ Pauza</button>'}<button class="${T.pausedAt?'ghost':'pri'}" id="tstop">Zastavit a zapsat</button><button class="ghost" id="tcancel">Zrušit měření</button></div>`;
     }
-    $('#tchip').classList.add('run');
-    if(!tick)tick=setInterval(()=>{const v=fmtT(Date.now()-S.timer.start);const c=$('#tclock');if(c)c.textContent=v;$('#tchipt').textContent=v.slice(0,-3)},1000);
-    $('#tchipt').textContent=fmtT(Date.now()-T.start).slice(0,-3);
+    $('#tchip').classList.add('run');$('#tchip').classList.toggle('paused',!!T.pausedAt);
+    if(!tick)tick=setInterval(()=>{if(!S.timer)return;const v=fmtT(tEl(S.timer));const c=$('#tclock');if(c)c.textContent=v;$('#tchipt').textContent=v.slice(0,-3)},1000);
+    $('#tchipt').textContent=fmtT(tEl(T)).slice(0,-3);
   }else{
-    clearInterval(tick);tick=null;$('#tchip').classList.remove('run');
+    clearInterval(tick);tick=null;$('#tchip').classList.remove('run','paused');box.dataset.st='';
     if(box.contains(document.activeElement))return;
     box.innerHTML=`<div class="clock">0:00:00</div><div class="stack">${clientSelect('tc',S.clients[0]?.id)}<input id="tp" list="projs" placeholder="Projekt (nepovinné)" aria-label="Projekt"><input id="tn" placeholder="Na čem pracuješ?" aria-label="Popis"><button class="pri" id="tstart">Spustit</button></div>`;
   }
 }
 function stopTimer(){
   const T=S.timer;if(!T)return;
-  const hrs=Math.max(.25,Math.round((Date.now()-T.start)/36e5*4)/4),day=iso(new Date(T.start));
+  const hrs=Math.max(.25,Math.round(tEl(T)/36e5*4)/4),day=iso(new Date(T.start));
   anim={day,from:ratio(dayTotal(day)),up:true};
   S.entries.push({id:uid(),date:day,client:T.client,project:T.project||'',hours:hrs,note:T.note||''});
   S.timer=null;sel=day;const d=new Date(day+'T12:00');Y=d.getFullYear();M=d.getMonth();
@@ -643,6 +646,8 @@ document.addEventListener('click',e=>{
   else if(t.dataset.pay){const [k,ty]=t.dataset.pay.split('|');S.paid[k]=S.paid[k]||{};S.paid[k][ty]=S.paid[k][ty]?null:iso(new Date());save();render();if(S.paid[k][ty])toast('Platba označena jako zaplacená')}
   else if(t.id==='tstart'){const c=$('#tc').value;if(!c){toast('Nejdřív přidej klienta v Nastavení.');return}S.timer={start:Date.now(),client:c,project:$('#tp').value.trim(),note:$('#tn').value.trim()};$('#timer').innerHTML='';save();render();toast('Stopky běží')}
   else if(t.id==='tstop')stopTimer();
+  else if(t.id==='tpause'){const T=S.timer;if(T&&!T.pausedAt){T.pausedAt=Date.now();save();renderTimer();toast('Stopky jsou pozastavené')}}
+  else if(t.id==='tresume'){const T=S.timer;if(T&&T.pausedAt){T.paused=(T.paused||0)+(Date.now()-T.pausedAt);T.pausedAt=null;save();renderTimer();toast('Stopky zase běží')}}
   else if(t.id==='tcancel'){if(t.dataset.sure){S.timer=null;$('#timer').innerHTML='';save();render()}else{t.dataset.sure=1;t.textContent='Opravdu zrušit?';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='Zrušit měření'}},3000)}}
   else if(t.dataset.issue)issue(t.dataset.issue);
   else if(t.dataset.show){openInv=t.dataset.show;view='faktury';render();$('#invwrap').scrollIntoView({behavior:'smooth'})}
