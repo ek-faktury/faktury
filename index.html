@@ -129,7 +129,7 @@ td{border-bottom:1px solid var(--rule);padding:12px 14px;vertical-align:middle}t
 .box h4{margin:0 0 12px;font:italic 400 26px/1.1 "Instrument Serif",serif}
 .bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;font-size:15px}
 .bar i{display:block;height:10px;border-radius:999px;background:linear-gradient(90deg,var(--coral),#ffb39e)}
-.bar .v{white-space:nowrap;color:var(--mut);font-size:14px}.bar .v b{color:var(--ink)}
+.bar>span:first-child small{display:block;color:var(--mut);font-size:12px;margin-top:2px;white-space:nowrap}.bar .v{white-space:nowrap;color:var(--mut);font-size:14px}.bar .v b{color:var(--ink)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .net{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start}
 .net .big{font:italic 400 clamp(44px,6vw,64px)/1 "Instrument Serif",serif;color:var(--coral);white-space:nowrap}
@@ -534,10 +534,13 @@ function renderNet(es){
   </div></div>
   <p class="hint" style="margin:16px 0 0;font-size:13px">Odhad: počítá s tím, že takhle vyděláš každý měsíc v roce, s výdajovým paušálem 60 %, slevou na poplatníka 30 840 Kč a zálohami z Nastavení. Není to daňové poradenství – přesně to spočítá až přiznání.</p>`;
 }
+const dnu=n=>n+' '+(n===1?'den':n<5?'dny':'dní');
+const dshort=s=>{const d=new Date(s+'T12:00');return d.getDate()+'. '+(d.getMonth()+1)+'.'};
+const drange=(a,b)=>a===b?dshort(a):dshort(a).replace(/ \d+\.$/,a.slice(0,7)===b.slice(0,7)?'':' '+(+a.slice(5,7))+'.')+' – '+dshort(b);
+function projSum(es){const g={};es.forEach(e=>{const k=e.project||'Bez projektu';const o=g[k]=g[k]||{name:k,h:0,k:0,days:new Set(),from:e.date,to:e.date};o.h+=e.hours;o.k+=e.hours*(client(e.client)?.rate||0);o.days.add(e.date);if(e.date<o.from)o.from=e.date;if(e.date>o.to)o.to=e.date});return Object.values(g).map(o=>({...o,n:o.days.size}))}
 function renderProj(es){
-  const g={};es.forEach(e=>{const k=e.project||'Bez projektu';g[k]=g[k]||{h:0,k:0};g[k].h+=e.hours;g[k].k+=e.hours*(client(e.client)?.rate||0)});
-  const arr=Object.entries(g).sort((a,b)=>b[1].h-a[1].h),mx=Math.max(1,...arr.map(a=>a[1].h));
-  $('#projlist').innerHTML=arr.length?arr.map(([n,v])=>`<div class="bar"><span>${esc(n)}</span><i style="width:${v.h/mx*100}%"></i><span class="v"><b>${hh(v.h)}</b> · ${kc(v.k)}</span></div>`).join(''):`<p class="hint">V měsíci ${MON[M]} zatím nic zapsáno.</p>`;
+  const arr=projSum(es).sort((a,b)=>b.h-a.h).map(v=>[v.name,v]),mx=Math.max(1,...arr.map(a=>a[1].h));
+  $('#projlist').innerHTML=arr.length?arr.map(([n,v])=>`<div class="bar"><span>${esc(n)}<small>${dnu(v.n)} · ${drange(v.from,v.to)}</small></span><i style="width:${v.h/mx*100}%"></i><span class="v"><b>${hh(v.h)}</b> · ${kc(v.k)}</span></div>`).join(''):`<p class="hint">V měsíci ${MON[M]} zatím nic zapsáno.</p>`;
 }
 
 // ---- faktury
@@ -576,6 +579,7 @@ function showInv(i){
   const it=i.items||[];
   $('#vyk').classList.toggle('hide',!it.length);
   $('#vyk').innerHTML=it.length?`<div class="top"><h4>VÝKAZ HODIN</h4><div class="no">Příloha k faktuře <b>${esc(i.no)}</b> · ${esc(i.periodLabel)}</div></div>
+  ${(()=>{const ps=projSum(it).sort((a,b)=>a.from<b.from?-1:1);return ps.length>1||ps[0]?.name!=='Bez projektu'?`<div style="font-weight:700;margin:0 0 6px">Souhrn podle projektů</div><table style="margin-bottom:20px"><thead><tr><th>Projekt</th><th>Období</th><th class="num">Dní</th><th class="num">Hodiny</th></tr></thead><tbody>${ps.map(v=>`<tr><td><b>${esc(v.name)}</b></td><td style="white-space:nowrap">${drange(v.from,v.to)}</td><td class="num">${v.n}</td><td class="num"><b>${hh(v.h)}</b></td></tr>`).join('')}</tbody></table><div style="font-weight:700;margin:0 0 6px">Rozpis po dnech</div>`:''})()}
   <table><thead><tr><th>Datum</th><th>Projekt</th><th>Popis práce</th><th class="num">Hodiny</th></tr></thead><tbody>${it.map(x=>`<tr><td style="white-space:nowrap">${cz(x.date)}</td><td>${esc(x.project||'–')}</td><td>${esc(x.note||'–')}</td><td class="num">${hh(x.hours)}</td></tr>`).join('')}<tr><td colspan="3"><b>Celkem</b></td><td class="num"><b>${hh(it.reduce((a,x)=>a+x.hours,0))}</b></td></tr></tbody></table>
   <p style="font-size:12px;color:#444;margin:14px 0 0">${esc(m.name)}, IČO ${esc(m.ico)}</p>`:'';
   $('#invwrap').classList.remove('hide');$('#bpdf').dataset.id=i.id;$('#bpdf').disabled=!window.pdfMake;
@@ -606,6 +610,11 @@ function pdf(i){
   if(it.length)content.push(
     {columns:[{text:'VÝKAZ HODIN',fontSize:20,bold:true},{text:['Příloha k faktuře ',{text:i.no,bold:true},'\n'+i.periodLabel],alignment:'right',fontSize:10,margin:[0,2,0,0]}],pageBreak:'before'},
     {canvas:[{type:'line',x1:0,y1:6,x2:495,y2:6,lineWidth:1.5}],margin:[0,0,0,14]},
+    ...(()=>{const ps=projSum(it).sort((a,b)=>a.from<b.from?-1:1);if(!(ps.length>1||ps[0]?.name!=='Bez projektu'))return[];return[
+      {text:'Souhrn podle projektů',bold:true,margin:[0,0,0,6]},
+      {table:{headerRows:1,widths:['*',110,40,50],body:[[H('Projekt'),H('Období'),HR('Dní'),HR('Hodiny')],
+        ...ps.map(v=>[{text:v.name,bold:true},drange(v.from,v.to),{text:String(v.n),alignment:'right'},{text:plain(hh(v.h)),bold:true,alignment:'right'}])]},layout:L,margin:[0,0,0,18]},
+      {text:'Rozpis po dnech',bold:true,margin:[0,0,0,6]}]})(),
     {table:{headerRows:1,widths:[62,110,'*',50],body:[[H('Datum'),H('Projekt'),H('Popis práce'),HR('Hodiny')],
       ...it.map(x=>[cz(x.date),x.project||'–',x.note||'–',{text:plain(hh(x.hours)),alignment:'right'}]),
       [{text:'Celkem',bold:true,colSpan:3},{},{},{text:plain(hh(it.reduce((a,x)=>a+x.hours,0))),bold:true,alignment:'right'}]]},layout:L},
