@@ -538,6 +538,7 @@ const dnu=n=>n+' '+(n===1?'den':n<5?'dny':'dní');
 const dshort=s=>{const d=new Date(s+'T12:00');return d.getDate()+'. '+(d.getMonth()+1)+'.'};
 const drange=(a,b)=>a===b?dshort(a):dshort(a).replace(/ \d+\.$/,a.slice(0,7)===b.slice(0,7)?'':' '+(+a.slice(5,7))+'.')+' – '+dshort(b);
 function projSum(es){const g={};es.forEach(e=>{const k=e.project||'Bez projektu';const o=g[k]=g[k]||{name:k,h:0,k:0,days:new Set(),from:e.date,to:e.date};o.h+=e.hours;o.k+=e.hours*(client(e.client)?.rate||0);o.days.add(e.date);if(e.date<o.from)o.from=e.date;if(e.date>o.to)o.to=e.date});return Object.values(g).map(o=>({...o,n:o.days.size}))}
+function vykGroups(it){const ps=projSum(it).sort((a,b)=>a.from<b.from?-1:1);return ps.map(p=>{const d={};it.filter(x=>(x.project||'Bez projektu')===p.name).forEach(x=>{const o=d[x.date]=d[x.date]||{date:x.date,hours:0,notes:[]};o.hours+=x.hours;if(x.note&&!o.notes.includes(x.note))o.notes.push(x.note)});return{...p,rows:Object.values(d).sort((a,b)=>a.date<b.date?-1:1)}})}
 function renderProj(es){
   const arr=projSum(es).sort((a,b)=>b.h-a.h).map(v=>[v.name,v]),mx=Math.max(1,...arr.map(a=>a[1].h));
   $('#projlist').innerHTML=arr.length?arr.map(([n,v])=>`<div class="bar"><span>${esc(n)}<small>${dnu(v.n)} · ${drange(v.from,v.to)}</small></span><i style="width:${v.h/mx*100}%"></i><span class="v"><b>${hh(v.h)}</b> · ${kc(v.k)}</span></div>`).join(''):`<p class="hint">V měsíci ${MON[M]} zatím nic zapsáno.</p>`;
@@ -579,8 +580,7 @@ function showInv(i){
   const it=i.items||[];
   $('#vyk').classList.toggle('hide',!it.length);
   $('#vyk').innerHTML=it.length?`<div class="top"><h4>VÝKAZ HODIN</h4><div class="no">Příloha k faktuře <b>${esc(i.no)}</b> · ${esc(i.periodLabel)}</div></div>
-  ${(()=>{const ps=projSum(it).sort((a,b)=>a.from<b.from?-1:1);return ps.length>1||ps[0]?.name!=='Bez projektu'?`<div style="font-weight:700;margin:0 0 6px">Souhrn podle projektů</div><table style="margin-bottom:20px"><thead><tr><th>Projekt</th><th>Období</th><th class="num">Dní</th><th class="num">Hodiny</th></tr></thead><tbody>${ps.map(v=>`<tr><td><b>${esc(v.name)}</b></td><td style="white-space:nowrap">${drange(v.from,v.to)}</td><td class="num">${v.n}</td><td class="num"><b>${hh(v.h)}</b></td></tr>`).join('')}</tbody></table><div style="font-weight:700;margin:0 0 6px">Rozpis po dnech</div>`:''})()}
-  <table><thead><tr><th>Datum</th><th>Projekt</th><th>Popis práce</th><th class="num">Hodiny</th></tr></thead><tbody>${it.map(x=>`<tr><td style="white-space:nowrap">${cz(x.date)}</td><td>${esc(x.project||'–')}</td><td>${esc(x.note||'–')}</td><td class="num">${hh(x.hours)}</td></tr>`).join('')}<tr><td colspan="3"><b>Celkem</b></td><td class="num"><b>${hh(it.reduce((a,x)=>a+x.hours,0))}</b></td></tr></tbody></table>
+  ${(()=>{const G=vykGroups(it),hdr=!(G.length===1&&G[0].name==='Bez projektu');return `<table><thead><tr><th style="width:8em">Datum</th><th>Popis práce</th><th class="num" style="width:6em">Hodiny</th></tr></thead><tbody>${G.map(g=>(hdr?`<tr style="background:#f4f4f4"><td colspan="2"><b>${esc(g.name)}</b> <span style="color:#555">· ${drange(g.from,g.to)} · ${dnu(g.n)}</span></td><td class="num"><b>${hh(g.h)}</b></td></tr>`:'')+g.rows.map(r=>`<tr><td style="white-space:nowrap;${hdr?'padding-left:22px':''}">${cz(r.date)}</td><td>${esc(r.notes.join('; ')||'–')}</td><td class="num">${hh(r.hours)}</td></tr>`).join('')).join('')}<tr><td colspan="2"><b>Celkem</b></td><td class="num"><b>${hh(it.reduce((a,x)=>a+x.hours,0))}</b></td></tr></tbody></table>`})()}
   <p style="font-size:12px;color:#444;margin:14px 0 0">${esc(m.name)}, IČO ${esc(m.ico)}</p>`:'';
   $('#invwrap').classList.remove('hide');$('#bpdf').dataset.id=i.id;$('#bpdf').disabled=!window.pdfMake;
 }
@@ -610,14 +610,11 @@ function pdf(i){
   if(it.length)content.push(
     {columns:[{text:'VÝKAZ HODIN',fontSize:20,bold:true},{text:['Příloha k faktuře ',{text:i.no,bold:true},'\n'+i.periodLabel],alignment:'right',fontSize:10,margin:[0,2,0,0]}],pageBreak:'before'},
     {canvas:[{type:'line',x1:0,y1:6,x2:495,y2:6,lineWidth:1.5}],margin:[0,0,0,14]},
-    ...(()=>{const ps=projSum(it).sort((a,b)=>a.from<b.from?-1:1);if(!(ps.length>1||ps[0]?.name!=='Bez projektu'))return[];return[
-      {text:'Souhrn podle projektů',bold:true,margin:[0,0,0,6]},
-      {table:{headerRows:1,widths:['*',110,40,50],body:[[H('Projekt'),H('Období'),HR('Dní'),HR('Hodiny')],
-        ...ps.map(v=>[{text:v.name,bold:true},drange(v.from,v.to),{text:String(v.n),alignment:'right'},{text:plain(hh(v.h)),bold:true,alignment:'right'}])]},layout:L,margin:[0,0,0,18]},
-      {text:'Rozpis po dnech',bold:true,margin:[0,0,0,6]}]})(),
-    {table:{headerRows:1,widths:[62,110,'*',50],body:[[H('Datum'),H('Projekt'),H('Popis práce'),HR('Hodiny')],
-      ...it.map(x=>[cz(x.date),x.project||'–',x.note||'–',{text:plain(hh(x.hours)),alignment:'right'}]),
-      [{text:'Celkem',bold:true,colSpan:3},{},{},{text:plain(hh(it.reduce((a,x)=>a+x.hours,0))),bold:true,alignment:'right'}]]},layout:L},
+    ...(()=>{const G=vykGroups(it),hdr=!(G.length===1&&G[0].name==='Bez projektu'),body=[[H('Datum'),H('Popis práce'),HR('Hodiny')]];
+      G.forEach(g=>{if(hdr)body.push([{text:[{text:g.name,bold:true},{text:'  ·  '+drange(g.from,g.to)+'  ·  '+dnu(g.n),color:'#555'}],colSpan:2,fillColor:'#f4f4f4'},{},{text:plain(hh(g.h)),bold:true,alignment:'right',fillColor:'#f4f4f4'}]);
+        g.rows.forEach(r=>body.push([{text:cz(r.date),margin:[hdr?10:0,0,0,0]},r.notes.join('; ')||'–',{text:plain(hh(r.hours)),alignment:'right'}]))});
+      body.push([{text:'Celkem',bold:true,colSpan:2},{},{text:plain(hh(it.reduce((a,x)=>a+x.hours,0))),bold:true,alignment:'right'}]);
+      return[{table:{headerRows:1,widths:[80,'*',55],body},layout:L}]})(),
     {text:`${m.name}, IČO ${m.ico}`,fontSize:9,color:'#444',margin:[0,14,0,0]});
   try{pdfMake.createPdf({pageSize:'A4',pageMargins:[50,50,50,50],defaultStyle:{fontSize:10,color:'#111'},content}).download('Faktura_'+i.no+'.pdf')}catch(e){toast('PDF se nepodařilo vytvořit.')}
 }
